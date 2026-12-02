@@ -19,3 +19,6 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Long-read quality codec artifacts.
+*.lrq

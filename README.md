@@ -1,5 +1,8 @@
 # FASTQ quality compression experiments
 
+The [ONT long-read implementation](longread_quality/README.md) has its own
+data, model, training, and codec packages under `longread_quality/`.
+
 ## Code layout
 
 The maintained implementation is organized by function under `codec/`:
