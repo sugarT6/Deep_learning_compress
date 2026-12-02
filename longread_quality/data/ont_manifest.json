@@ -4,17 +4,17 @@
     {
       "id": "ERR3152366",
       "filename": "ERR3152366.head20K.fastq.gz",
-      "split": "train"
+      "split": "train_validation"
     },
     {
       "id": "hs_nano1",
       "filename": "hs_nano1.head20K.fastq.gz",
-      "split": "validation"
+      "split": "train_validation"
     },
     {
       "id": "hs_nano2",
       "filename": "hs_nano2.head20K.fastq.gz",
-      "split": "train"
+      "split": "train_validation"
     },
     {
       "id": "hs_nano3",

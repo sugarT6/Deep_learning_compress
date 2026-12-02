@@ -11,7 +11,7 @@
 | [training/](longread_quality/training/) | 有效 Q 预算组批、训练与验证、模型权重 |
 | [coding/](longread_quality/coding/) | FASTQ 归档、整数 CDF、C++ 算术编解码、命令行 |
 | [coding/native/](longread_quality/coding/native/) | C++ 算术编解码实现 |
-| [../tests/](tests/) | `test_longread_*.py` 对应数据、模型、训练和 codec |
+| [tests/](tests/) | `test_longread_*.py` 对应数据、模型、训练和 codec |
 
 ## 数据
 
@@ -19,43 +19,44 @@
 
 | 文件 | 用途 |
 |---|---|
-| `ERR3152366.head20K.fastq.gz`、`hs_nano2.head20K.fastq.gz` | 训练 |
-| `hs_nano1.head20K.fastq.gz` | 验证和 checkpoint 选择 |
+| `ERR3152366.head20K.fastq.gz`、`hs_nano1.head20K.fastq.gz`、`hs_nano2.head20K.fastq.gz` | 每个文件前 90% 整条 reads 用于训练，后 10% 用于验证和 checkpoint 选择 |
 | `hs_nano4.head20K.fastq.gz` | 独立测试 |
 | `hs_nano3.head20K.fastq.gz` | 全 Q30 的常量流与超长 read 往返基准 |
 
-这些是基于目前五个本地文件的文件级划分。新增数据应按独立 run 或原始 read 来源分组。测试文件保持留出，方案选择使用验证集。自定义数据可以提供另一份 manifest。
+训练和验证按原文件 read 顺序切分，同一条 read 的所有计算块归同一集合。每个训练 epoch 将 54,000 条训练 reads 完整遍历一次，验证使用三个来源的全部 6,000 条验证 reads，按来源平均 BPQ 选择 checkpoint。A–D 共 10 个完整 epoch，固定划分并使用相同采样种子。独立测试使用留出的 `hs_nano4`。自定义数据可以提供另一份 manifest。
 
 ## 从数据到归档
 
-在本 worktree 根目录运行 `python -m pip install -r requirements.txt` 安装 Python 依赖。数据、缓存、权重和归档保存在独立实验目录。示例编码设备为 CPU，CUDA 编解码时两端都指定相同的设备和软件环境。
+在本 worktree 根目录运行 `python -m pip install -r requirements.txt` 安装 Python 依赖。缓存、训练、码流和日志保存在本 worktree 的 `runs/` 下，每轮实验使用独立目录。目录规范见 [AGENTS.md](AGENTS.md)。示例编码设备为 CPU，CUDA 编解码时两端都指定相同的设备和软件环境。
 
 ```bash
 python -m longread_quality.data profile --data-root ../data_extension/bgi_test_data/3rd
 ```
 
 ```bash
-python -m longread_quality.data prepare --data-root ../data_extension/bgi_test_data/3rd --cache-dir ../ont_quality_cache
+python -m longread_quality.data prepare --data-root ../data_extension/bgi_test_data/3rd --cache-dir runs/ont_abcd/cache
 ```
 
 ```bash
-python -m longread_quality.training --cache-dir ../ont_quality_cache --output-dir ../ont_quality_A --variant A --device cuda
+python -m longread_quality.training --cache-dir runs/ont_abcd/cache --output-dir runs/ont_abcd/A --variant A --device cuda:0 --epochs 10 --precision bf16
 ```
+
+集群训练通过 dsub 每组提交一个 `-N 1`、`gpu=1` 的任务，各任务使用调度器提供的 `cuda:0`。正式任务保留完整的 10 个 epoch，`metrics.jsonl` 记录逐轮及累计的 read/Q 数量。
 
 ```bash
 python -m longread_quality.coding build-native
 ```
 
 ```bash
-python -m longread_quality.coding encode ../data_extension/bgi_test_data/3rd/hs_nano4.head20K.fastq.gz ../ont_quality_A/hs_nano4.lrq --checkpoint ../ont_quality_A/best.pt --device cpu
+python -m longread_quality.coding encode ../data_extension/bgi_test_data/3rd/hs_nano4.head20K.fastq.gz runs/ont_abcd/A/hs_nano4.lrq --checkpoint runs/ont_abcd/A/best.pt --device cpu
 ```
 
 ```bash
-python -m longread_quality.coding decode ../ont_quality_A/hs_nano4.lrq ../ont_quality_A/hs_nano4.restored.fastq.gz --checkpoint ../ont_quality_A/best.pt --device cpu
+python -m longread_quality.coding decode runs/ont_abcd/A/hs_nano4.lrq runs/ont_abcd/A/hs_nano4.restored.fastq.gz --checkpoint runs/ont_abcd/A/best.pt --device cpu
 ```
 
 ```bash
-cmp <(gzip -dc ../data_extension/bgi_test_data/3rd/hs_nano4.head20K.fastq.gz) <(gzip -dc ../ont_quality_A/hs_nano4.restored.fastq.gz)
+cmp <(gzip -dc ../data_extension/bgi_test_data/3rd/hs_nano4.head20K.fastq.gz) <(gzip -dc runs/ont_abcd/A/hs_nano4.restored.fastq.gz)
 ```
 
 本地运行需要 Python 3.9+、NumPy、PyTorch 2.0+ 和 C++14 编译器。C++ 库首次使用时也会自动构建，`CXX` 可指定编译器。进度走 stderr，编解码结果以 JSON 写到 stdout。仅含常量质量帧的文件可省略 `--checkpoint`，例如已确认的 `hs_nano3`。

@@ -30,14 +30,14 @@ def read_groups(
 ) -> Iterator[list[ReadRef]]:
     buckets: dict[int, list[ReadRef]] = defaultdict(list)
     for source in sources:
-        indices = np.flatnonzero(source.lengths)
+        indices = np.arange(len(source))
         if shuffle is not None:
             shuffle.shuffle(indices)
         if max_reads_per_source is not None:
             indices = indices[:max_reads_per_source]
         for index in indices:
             length = int(source.lengths[index])
-            bucket = (length - 1).bit_length()
+            bucket = (max(1, length) - 1).bit_length()
             buckets[bucket].append(ReadRef(source, int(index), length))
 
     groups = []

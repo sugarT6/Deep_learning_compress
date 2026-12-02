@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from longread_quality.data.cache import open_cache, scan_sources
+from longread_quality.data.cache import open_cache, repartition_cache, scan_sources
 from longread_quality.data.fastq import base_ids, iter_fastq, quality_ids
 from longread_quality.data.manifest import MANIFEST_SCHEMA, load_manifest
 
@@ -81,6 +81,68 @@ class LongReadDataTests(unittest.TestCase):
             np.testing.assert_array_equal(quality, [30, 30])
             with self.assertRaises(FileExistsError):
                 scan_sources(root, manifest, cache_dir=cache_dir)
+
+    def test_train_validation_views_use_disjoint_whole_reads(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest = root / "sources.json"
+            manifest.write_text(json.dumps({
+                "schema": MANIFEST_SCHEMA,
+                "sources": [{"id": "a", "filename": "a.fq", "split": "train_validation"}],
+            }))
+            records = [
+                f"@{index}\n{'A' * index}\n+\n{chr(33 + index) * index}\n"
+                for index in range(1, 11)
+            ]
+            (root / "a.fq").write_text("".join(records))
+            profile = scan_sources(root, manifest, cache_dir=root / "cache")
+            self.assertEqual(
+                profile["sources"][0]["partitions"],
+                {
+                    "train": {"start_read": 0, "stop_read": 9, "read_count": 9, "quality_count": 45},
+                    "validation": {
+                        "start_read": 9, "stop_read": 10, "read_count": 1, "quality_count": 10,
+                    },
+                },
+            )
+            train, validation = open_cache(root / "cache")
+            self.assertTrue(train.partitioned and validation.partitioned)
+            self.assertEqual((train.id, validation.id), ("a", "a"))
+            self.assertEqual((train.split, validation.split), ("train", "validation"))
+            np.testing.assert_array_equal(train.read(8)[1], [9] * 9)
+            np.testing.assert_array_equal(validation.read(0)[1], [10] * 10)
+            np.testing.assert_array_equal(validation.offsets, [0, 10])
+            with self.assertRaises(IndexError):
+                train.read(9)
+
+            profile["sources"][0]["partitions"]["validation"]["start_read"] = 8
+            (root / "cache" / "manifest.json").write_text(json.dumps(profile))
+            with self.assertRaisesRegex(ValueError, "invalid read partitions"):
+                open_cache(root / "cache")
+
+    def test_repartition_legacy_cache_reuses_offsets_and_bq_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manifest = root / "sources.json"
+            source = {"id": "a", "filename": "a.fq", "split": "train"}
+            input_manifest = {"schema": MANIFEST_SCHEMA, "sources": [source]}
+            manifest.write_text(json.dumps(input_manifest))
+            fastq = root / "a.fq"
+            fastq.write_bytes(b"@read\nA\n+\n!\n" * 10)
+            old_cache = root / "old"
+            old_profile = scan_sources(root, manifest, cache_dir=old_cache)
+            old_profile["schema"] = "longread-quality-cache-v1"
+            (old_cache / "manifest.json").write_text(json.dumps(old_profile))
+            source["split"] = "train_validation"
+            manifest.write_text(json.dumps(input_manifest))
+            fastq.unlink()
+
+            new_cache = root / "new"
+            repartition_cache(old_cache, new_cache, manifest)
+            for name in ("bases.bin", "quality.bin", "read_offsets.npy"):
+                self.assertTrue((old_cache / "a" / name).samefile(new_cache / "a" / name))
+            self.assertEqual([len(source) for source in open_cache(new_cache)], [9, 1])
+            self.assertEqual([len(source) for source in open_cache(old_cache)], [10])
 
 
 if __name__ == "__main__":

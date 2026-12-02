@@ -34,6 +34,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--seed", type=int, default=20261202)
     parser.add_argument("--progress-every", type=int, default=20)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--precision", choices=("fp32", "bf16"), default="fp32",
+                        help="use CUDA BF16 autocast with FP32 model parameters")
     parser.add_argument("--threads", type=int, help="number of PyTorch intra-op CPU threads")
     args = parser.parse_args(argv)
     if args.threads is not None:
@@ -57,6 +59,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         learning_rate=args.learning_rate,
         seed=args.seed,
         progress_every=args.progress_every,
+        precision=args.precision,
     )
     train(args.cache_dir, args.output_dir, model, training, args.device)
     return 0

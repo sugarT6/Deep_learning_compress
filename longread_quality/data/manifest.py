@@ -1,4 +1,4 @@
-"""Explicit source selection and file-level split validation."""
+"""Explicit source selection and split validation."""
 
 from __future__ import annotations
 
@@ -9,7 +9,8 @@ from pathlib import Path
 
 DEFAULT_MANIFEST = Path(__file__).with_name("ont_manifest.json")
 MANIFEST_SCHEMA = "longread-quality-sources-v1"
-SOURCE_SPLITS = frozenset({"train", "validation", "test", "benchmark"})
+TRAIN_VALIDATION = "train_validation"
+SOURCE_SPLITS = frozenset({"train", "validation", TRAIN_VALIDATION, "test", "benchmark"})
 _SOURCE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 
 

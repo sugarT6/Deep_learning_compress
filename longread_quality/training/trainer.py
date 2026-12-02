@@ -32,6 +32,7 @@ class TrainingConfig:
     learning_rate: float = 3e-4
     seed: int = 20261202
     progress_every: int = 20
+    precision: str = "fp32"
 
     def __post_init__(self) -> None:
         minimums = {
@@ -48,6 +49,8 @@ class TrainingConfig:
                 raise ValueError(f"{name} must be positive")
         if not math.isfinite(self.learning_rate) or self.learning_rate <= 0:
             raise ValueError("learning_rate must be finite and positive")
+        if self.precision not in {"fp32", "bf16"}:
+            raise ValueError("precision must be fp32 or bf16")
 
 
 def _group_loss(
@@ -57,11 +60,15 @@ def _group_loss(
     batch_tokens: int,
     *,
     backward: bool,
+    precision: str,
 ) -> tuple[float, int]:
-    lengths = torch.tensor([ref.length for ref in group], device=device, dtype=torch.long)
     total_symbols = sum(ref.length for ref in group)
+    if not total_symbols:
+        return 0.0, 0
+    lengths = torch.tensor([ref.length for ref in group], device=device, dtype=torch.long)
     state = model.start_training(lengths)
     losses = torch.zeros((), device=device, dtype=torch.float64)
+    actual_symbols = 0
     for quality, context in group_chunks(
         group,
         chunk_size=model.config.chunk_size,
@@ -70,15 +77,27 @@ def _group_loss(
     ):
         targets = torch.as_tensor(quality, device=device, dtype=torch.long)
         bases = torch.as_tensor(context, device=device, dtype=torch.long)
-        logits = model.forward_chunk(state, targets, base_context=bases)
-        loss = F.cross_entropy(
-            logits.flatten(0, 1), targets.flatten(), ignore_index=Q_PAD_ID, reduction="sum"
-        )
+        actual_symbols += int(np.count_nonzero(quality != Q_PAD_ID))
+        with torch.autocast(device_type=device.type, dtype=torch.bfloat16,
+                            enabled=precision == "bf16"):
+            logits = model.forward_chunk(state, targets, base_context=bases)
+            loss = F.cross_entropy(
+                logits.flatten(0, 1), targets.flatten(), ignore_index=Q_PAD_ID, reduction="sum"
+            )
         if backward:
             (loss / total_symbols).backward()
             model.detach_state(state)
         losses += loss.detach().to(torch.float64)
-    return float(losses), total_symbols
+    if actual_symbols != total_symbols:
+        raise RuntimeError(f"read group yielded {actual_symbols:,} Q, expected {total_symbols:,}")
+    return float(losses), actual_symbols
+
+
+def _source_totals(sources: Sequence[CachedSource]) -> dict:
+    return {
+        source.id: {"reads": len(source), "quality_symbols": int(source.offsets[-1])}
+        for source in sources
+    }
 
 
 @torch.no_grad()
@@ -89,10 +108,11 @@ def _evaluate(
     device: torch.device,
 ) -> dict:
     losses_by_source = {}
-    totals_by_source = {}
+    reads_by_source = {}
+    symbols_by_source = {}
     for source in sources:
         loss_sum = 0.0
-        total_symbols = 0
+        total_reads = total_symbols = 0
         for group in read_groups(
             [source],
             chunk_size=model.config.chunk_size,
@@ -100,24 +120,36 @@ def _evaluate(
             max_batch_reads=training.max_batch_reads,
             max_reads_per_source=training.max_validation_reads_per_source,
         ):
-            loss_nats, symbols = _group_loss(model, group, device, training.batch_tokens, backward=False)
+            loss_nats, symbols = _group_loss(
+                model, group, device, training.batch_tokens, backward=False,
+                precision=training.precision,
+            )
             loss_sum += loss_nats
+            total_reads += len(group)
             total_symbols += symbols
         if not total_symbols:
             raise ValueError(f"validation source {source.id!r} has no effective Q symbols")
+        if training.max_validation_reads_per_source is None and (
+            total_reads != len(source) or total_symbols != int(source.offsets[-1])
+        ):
+            raise RuntimeError(f"validation skipped data from {source.id!r}")
         losses_by_source[source.id] = loss_sum
-        totals_by_source[source.id] = total_symbols
+        reads_by_source[source.id] = total_reads
+        symbols_by_source[source.id] = total_symbols
     by_source = {
-        name: loss / (totals_by_source[name] * math.log(2))
+        name: loss / (symbols_by_source[name] * math.log(2))
         for name, loss in losses_by_source.items()
     }
     return {
         "validation_bits_per_q": sum(by_source.values()) / len(by_source),
         "validation_micro_bits_per_q": (
-            sum(losses_by_source.values()) / (sum(totals_by_source.values()) * math.log(2))
+            sum(losses_by_source.values()) / (sum(symbols_by_source.values()) * math.log(2))
         ),
         "validation_by_source": by_source,
-        "validation_symbols_by_source": totals_by_source,
+        "validation_reads": sum(reads_by_source.values()),
+        "validation_symbols": sum(symbols_by_source.values()),
+        "validation_reads_by_source": reads_by_source,
+        "validation_symbols_by_source": symbols_by_source,
     }
 
 
@@ -136,10 +168,19 @@ def train(
     for source in train_sources + validation_sources:
         if not source.offsets[-1]:
             raise ValueError(f"source {source.id!r} has no effective Q symbols")
-    if {source.group for source in train_sources} & {source.group for source in validation_sources}:
+    train_groups = {source.group for source in train_sources if not source.partitioned}
+    validation_groups = {source.group for source in validation_sources if not source.partitioned}
+    if train_groups & validation_groups:
         raise ValueError("cached train and validation sources share a run group")
 
     device = torch.device(device)
+    if training.precision == "bf16":
+        if device.type != "cuda" or not torch.cuda.is_available():
+            raise ValueError("BF16 training requires CUDA")
+        with torch.cuda.device(device):
+            if not torch.cuda.is_bf16_supported():
+                raise ValueError(f"CUDA device {device} does not support BF16")
+    expected = _source_totals(train_sources)
     torch.manual_seed(training.seed)
     shuffle = np.random.default_rng(training.seed)
     model = QualityTransformer(model_config).to(device)
@@ -155,20 +196,25 @@ def train(
                 "cache_dir": str(Path(cache_dir).resolve()),
                 "train_sources": [source.id for source in train_sources],
                 "validation_sources": [source.id for source in validation_sources],
+                "train_partition_by_source": expected,
+                "validation_partition_by_source": _source_totals(validation_sources),
             },
             indent=2,
         )
         + "\n",
         encoding="utf-8",
     )
-    steps = 0
+    steps = cumulative_reads = cumulative_symbols = 0
     best_bpq = math.inf
     best_path = output_dir / "best.pt"
     with (output_dir / "metrics.jsonl").open("w", encoding="utf-8") as metrics:
         for epoch in range(1, training.epochs + 1):
             model.train()
             train_loss = 0.0
-            train_symbols = 0
+            epoch_steps_start = steps
+            train_by_source = {
+                source.id: {"reads": 0, "quality_symbols": 0} for source in train_sources
+            }
             print(f"train epoch {epoch}/{training.epochs}", file=sys.stderr, flush=True)
             groups = read_groups(
                 train_sources,
@@ -181,23 +227,40 @@ def train(
             for group in groups:
                 optimizer.zero_grad(set_to_none=True)
                 loss_nats, symbols = _group_loss(
-                    model, group, device, training.batch_tokens, backward=True
+                    model, group, device, training.batch_tokens, backward=True,
+                    precision=training.precision,
                 )
+                for ref in group:
+                    totals = train_by_source[ref.source.id]
+                    totals["reads"] += 1
+                    totals["quality_symbols"] += ref.length
+                if not symbols:
+                    continue
                 if not math.isfinite(loss_nats):
                     raise RuntimeError("non-finite training loss")
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
                 optimizer.step()
                 steps += 1
                 train_loss += loss_nats
-                train_symbols += symbols
+                cumulative_symbols += symbols
                 if steps == 1 or steps % training.progress_every == 0:
                     print(
-                        f"epoch {epoch} · step {steps} · {train_symbols:,} Q this epoch",
+                        f"epoch {epoch} · step {steps} · {cumulative_symbols:,} Q so far",
                         file=sys.stderr,
                         flush=True,
                     )
                 if steps == training.max_steps:
                     break
+
+            epoch_complete = train_by_source == expected
+            if training.max_steps is None and training.max_train_reads_per_source is None:
+                if not epoch_complete:
+                    raise RuntimeError(f"incomplete training epoch {epoch}: {train_by_source}")
+            train_reads = sum(source["reads"] for source in train_by_source.values())
+            train_symbols = sum(source["quality_symbols"] for source in train_by_source.values())
+            if not train_symbols:
+                raise ValueError(f"training epoch {epoch} has no effective Q symbols")
+            cumulative_reads += train_reads
 
             model.eval()
             print(f"validate epoch {epoch}/{training.epochs}", file=sys.stderr, flush=True)
@@ -208,7 +271,13 @@ def train(
             row = {
                 "epoch": epoch,
                 "steps": steps,
+                "epoch_steps": steps - epoch_steps_start,
+                "epoch_complete": epoch_complete,
+                "train_reads": train_reads,
                 "train_symbols": train_symbols,
+                "train_by_source": train_by_source,
+                "cumulative_train_reads": cumulative_reads,
+                "cumulative_train_symbols": cumulative_symbols,
                 "train_bits_per_q": train_loss / (train_symbols * math.log(2)),
                 **validation,
             }
