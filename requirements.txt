@@ -1,5 +1,2 @@
-h5py
 numpy
-openpyxl
-torch
-tqdm
+torch>=2.0

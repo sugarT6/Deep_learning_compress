@@ -1,32 +1,34 @@
+import hashlib
 import struct
 import unittest
 
 import numpy as np
 
-from codec.coding.range_encoder import RangeEncoder as ReferenceEncoder
 from longread_quality.coding.native import RangeCodingError, RangeDecoder, RangeEncoder
 
 
 class NativeArithmeticTest(unittest.TestCase):
-    def test_batched_stream_matches_python_reference(self):
-        rng = np.random.default_rng(20261202)
-        frequencies = rng.integers(1, 400, size=(500, 94), dtype=np.int64)
+    def test_batched_stream_matches_reference_vector(self):
+        rows = np.arange(500, dtype=np.int64)
+        classes = np.arange(94, dtype=np.int64)
+        frequencies = 1 + (157 * rows[:, None] + 193 * classes + 43 * rows[:, None] * classes) % 399
         frequencies[100:200] = 1
         frequencies[100:200, 3] = 65536 - 93
         cdfs = np.c_[np.zeros(len(frequencies), dtype=np.int64), frequencies.cumsum(axis=1)]
-        symbols = rng.integers(0, 94, size=len(cdfs), dtype=np.int64)
+        symbols = (57 * rows + rows**2) % len(classes)
         symbols[100:200] = 2
-        reference = ReferenceEncoder(backend="python")
-        for symbol, row in zip(symbols, cdfs):
-            reference.encode(symbol, row)
-        reference_bytes = reference.finish()
 
         with RangeEncoder() as encoder:
             encoder.encode(cdfs[:211], symbols[:211])
             encoder.encode(cdfs[211:], symbols[211:])
             payload = encoder.finish()
-        self.assertEqual(payload[4:20], reference_bytes[4:20])
-        self.assertEqual(payload[20:], reference_bytes[24:])
+
+        # Golden arithmetic body from the independent scalar reference at 8e54136.
+        self.assertEqual(struct.unpack_from("<4sQQ", payload), (b"LAR1", 500, 4405))
+        self.assertEqual(
+            hashlib.sha256(payload[20:]).hexdigest(),
+            "43474850a0a752a9de24b19152a87d81cbd7c936476d415c204de3ceac9f9437",
+        )
 
         with RangeDecoder(payload) as decoder:
             recovered = np.concatenate([decoder.decode(cdfs[:83]), decoder.decode(cdfs[83:])])

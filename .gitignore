@@ -1,24 +1,15 @@
-# Local FASTQ/HDF5 data must never enter this repository.
-/fq/
-/h5/
-/base_sidecars/
+# Local FASTQ files and archives.
 *.fq
 *.fastq
 *.fq.gz
 *.fastq.gz
-*.h5
-*.fqdc
-*.fqdc.sections.*
+*.lrq
 
 # Training artifacts and local caches.
 /runs/
-/codec/runs/
 *.pt
 *.pth
 *.log
 __pycache__/
 *.py[cod]
 .pytest_cache/
-
-# Long-read quality codec artifacts.
-*.lrq
