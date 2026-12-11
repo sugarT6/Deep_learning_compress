@@ -1,0 +1,31 @@
+{
+  "name": "ont_abcd",
+  "title": "ONT 扩充数据 A–D 对照",
+  "purpose": "在相同的数据划分和训练预算下，比较滑窗长度、历史统计和跨块 Encoder 对质量码流的影响。",
+  "data": {
+    "root": "runs/data/3rd",
+    "manifest": "configs/data/ont_expanded.json"
+  },
+  "model": {
+    "d_model": 256,
+    "num_layers": 4,
+    "num_heads": 4,
+    "chunk_size": 1024
+  },
+  "variants": {
+    "A": {"window": 256},
+    "B": {"window": 1024},
+    "C": {"window": 256},
+    "D": {"window": 256}
+  },
+  "training": {
+    "epochs": 10,
+    "batch_tokens": 32768,
+    "max_batch_reads": 32,
+    "seed": 20261202,
+    "precision": "bf16",
+    "progress_every": 100
+  },
+  "device": "cuda:0",
+  "threads": 1
+}

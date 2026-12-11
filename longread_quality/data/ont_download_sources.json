@@ -1,0 +1,12 @@
+{
+  "NA12878_FAB39088_rel3": "https://s3.amazonaws.com/nanopore-human-wgs/rel3-nanopore-wgs-288418386-FAB39088.fastq.gz",
+  "HG002_R10.4_Guppy5_SUP_PAH79257": {
+    "url_template": "https://ont-open-data.s3.amazonaws.com/gm24385_q20_2021.10/basecalls/20210805_1713_5C_PAH79257_0e41e938/pass/fastq_runid_c621bb733b80a0f3fef51f8ebeaeaebb7dcbcf27_{shard}_0.fastq.gz",
+    "shards": [0, 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012]
+  },
+  "CliveOME_cfDNA_pass": "https://ont-open-data.s3.amazonaws.com/cliveome_kit14_2022.05/cfdna/basecalling/guppy_canon/all.pass.fastq.gz",
+  "GIAB25_HG003_HAC_PAY87794": "https://ont-open-data.s3.amazonaws.com/giab_2025.01/basecalling/hac/HG003/PAY87794/calls.sorted.bam",
+  "HG002_Q28_UL_2023.12": "https://ont-open-data.s3.amazonaws.com/gm24385_2023.12/all_pass.vhg002v1.bam",
+  "COLO829BL_HAC_PAU59807": "https://ont-open-data.s3.amazonaws.com/colo829_2024.03/basecalls/colo829bl/hac/PAU59807.d052hac4305mCG_5hmCGvHg38.bam",
+  "GIAB25_HG005_SUP_PAW87816": "https://ont-open-data.s3.amazonaws.com/giab_2025.01/basecalling/sup/HG005/PAW87816/calls.sorted.bam"
+}

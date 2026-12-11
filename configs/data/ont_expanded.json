@@ -1,0 +1,68 @@
+{
+  "schema": "longread-quality-sources-v1",
+  "sources": [
+    {
+      "id": "ERR3152366",
+      "filename": "ERR3152366.head20K.fastq.gz",
+      "split": "train_validation"
+    },
+    {
+      "id": "hs_nano1",
+      "filename": "hs_nano1.head20K.fastq.gz",
+      "split": "train_validation"
+    },
+    {
+      "id": "hs_nano2",
+      "filename": "hs_nano2.head20K.fastq.gz",
+      "split": "train_validation"
+    },
+    {
+      "id": "hs_nano3",
+      "filename": "hs_nano3.head20K.fastq.gz",
+      "split": "benchmark",
+      "note": "This archived excerpt has constant Q30 and is reserved for codec testing."
+    },
+    {
+      "id": "hs_nano4",
+      "filename": "hs_nano4.head20K.fastq.gz",
+      "split": "test",
+      "group": "HG002-20210805-PAH79257"
+    },
+    {
+      "id": "NA12878_FAB39088_rel3",
+      "filename": "NA12878_FAB39088_rel3.head20K.fastq.gz",
+      "split": "train_validation"
+    },
+    {
+      "id": "HG002_R10.4_Guppy5_SUP_PAH79257",
+      "filename": "HG002_R10.4_Guppy5_SUP_PAH79257.head20K.fastq.gz",
+      "split": "test",
+      "group": "HG002-20210805-PAH79257"
+    },
+    {
+      "id": "CliveOME_cfDNA_pass",
+      "filename": "CliveOME_cfDNA_pass.head20K.fastq.gz",
+      "split": "train_validation"
+    },
+    {
+      "id": "GIAB25_HG003_HAC_PAY87794",
+      "filename": "GIAB25_HG003_HAC_PAY87794.head20K.fastq.gz",
+      "split": "train_validation"
+    },
+    {
+      "id": "HG002_Q28_UL_2023.12",
+      "filename": "HG002_Q28_UL_2023.12.head20K.fastq.gz",
+      "split": "train_validation"
+    },
+    {
+      "id": "COLO829BL_HAC_PAU59807",
+      "filename": "COLO829BL_HAC_PAU59807.head20K.fastq.gz",
+      "split": "test"
+    },
+    {
+      "id": "GIAB25_HG005_SUP_PAW87816",
+      "filename": "GIAB25_HG005_SUP_PAW87816.head20K.fastq.gz",
+      "split": "test"
+    }
+  ]
+}

@@ -7,7 +7,7 @@ import math
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 import numpy as np
 import torch
@@ -159,6 +159,8 @@ def train(
     model_config: ModelConfig,
     training: TrainingConfig,
     device: str | torch.device = "cpu",
+    *,
+    on_epoch: Callable[[dict], None] | None = None,
 ) -> Path:
     sources = open_cache(cache_dir)
     train_sources = [source for source in sources if source.split == "train"]
@@ -295,6 +297,8 @@ def train(
             if bpq < best_bpq:
                 save_checkpoint(best_path, model, epoch=epoch, steps=steps, validation_bits_per_q=bpq)
                 best_bpq = bpq
+            if on_epoch is not None:
+                on_epoch(row)
             if steps == training.max_steps:
                 break
     return best_path

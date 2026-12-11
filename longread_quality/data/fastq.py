@@ -58,14 +58,14 @@ def quality_ids(quality: bytes) -> np.ndarray:
     return np.frombuffer(quality, dtype=np.uint8) - 33
 
 
-def _records(stream, path: Path) -> Iterator[FastqRecord]:
+def iter_fastq_records(stream, source: Union[str, Path]) -> Iterator[FastqRecord]:
     record_number = 0
     for header_line in stream:
         record_number += 1
         base_line = stream.readline()
         plus_line = stream.readline()
         quality_line = stream.readline()
-        context = f"{path}, record {record_number}"
+        context = f"{source}, record {record_number}"
         if not (base_line and plus_line and quality_line):
             raise ValueError(f"{context}: incomplete four-line FASTQ record")
         if not header_line.startswith(b"@") or not plus_line.startswith(b"+"):
@@ -87,6 +87,6 @@ def iter_fastq(path: Union[str, Path]) -> Iterator[FastqRecord]:
     with path.open("rb") as raw:
         if raw.peek(2)[:2] == b"\x1f\x8b":
             with gzip.GzipFile(fileobj=raw, mode="rb") as stream:
-                yield from _records(stream, path)
+                yield from iter_fastq_records(stream, path)
         else:
-            yield from _records(raw, path)
+            yield from iter_fastq_records(raw, path)

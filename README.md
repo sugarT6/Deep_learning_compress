@@ -6,16 +6,32 @@
 
 | 目录 | 职责 |
 |---|---|
+| [configs/data/](configs/data/) | 数据来源、测序 run 分组及训练、验证、测试划分 |
+| [configs/train/](configs/train/) | 实际驱动实验的模型、训练预算和设备配置 |
+| [tools/](tools/) | 配置驱动实验入口 |
 | [data/](longread_quality/data/) | ONT 文件清单、FASTQ 流式读取、质量画像、训练缓存 |
 | [model/](longread_quality/model/) | 因果滑窗 Transformer、跨块 KV、历史统计与块间 Transformer |
 | [training/](longread_quality/training/) | 有效 Q 预算组批、训练与验证、模型权重 |
 | [coding/](longread_quality/coding/) | FASTQ 归档、整数 CDF、C++ 算术编解码、命令行 |
 | [coding/native/](longread_quality/coding/native/) | C++ 算术编解码实现 |
+| [evaluation/](longread_quality/evaluation/) | 逐文件实际质量码流 BPQ |
+| [experiments/](longread_quality/experiments/) | 实验准备、任务入口、状态和路书 |
+| [runs/](runs/) | 本地数据和独立实验产物 |
 | [tests/](tests/) | `test_longread_*.py` 对应数据、模型、训练和 codec |
+
+## 从配置启动实验
+
+安装 `requirements.txt` 中的依赖后，从项目根目录运行：
+
+```bash
+python tools/run_experiment.py init configs/train/ont_abcd.json
+```
+
+配置使用扩充后的 ONT 划分。每个训练来源按整条 read 切分为 90% 训练和 10% 验证。Guppy SUP 与同一 run 的 `hs_nano4` 都在测试集。命令会生成 `runs/YYYYMMDD_ont_abcd_*/`，创建 `experiment_roadbook.md` 并准备数据。用返回的目录运行训练或显式启动留出测试。集群脚本、参数和产物位置见 [实验工作流](docs/experiments.md)。
 
 ## 数据
 
-默认清单以工作区的 `data_extension/bgi_test_data/3rd` 为输入。模型只使用已知碱基、read 长度与位置，以及已解码质量值。清单中的来源标识用于拆分和评价。
+原三代数据和新增 ONT 样本集中在 `runs/data/3rd`。原路径 `../data_extension/bgi_test_data/3rd` 保留为指向该目录的符号链接。下表对应旧版数据工具的默认清单。模型只使用已知碱基、read 长度与位置，以及已解码质量值。
 
 | 文件 | 用途 |
 |---|---|
@@ -25,16 +41,24 @@
 
 训练和验证按原文件 read 顺序切分，同一条 read 的所有计算块归同一集合。每个训练 epoch 将 54,000 条训练 reads 完整遍历一次，验证使用三个来源的全部 6,000 条验证 reads，按来源平均 BPQ 选择 checkpoint。A–D 共 10 个完整 epoch，固定划分并使用相同采样种子。独立测试使用留出的 `hs_nano4`。自定义数据可以提供另一份 manifest。
 
-## 从数据到归档
+安装 `curl` 和 Python 包 `pysam` 后，可下载新增的七个 ONT 来源。命令从各源流式读取 20,000 条有效记录，保存为各 80,000 行的 gzip FASTQ。BAM 来源使用主记录，并将反向比对记录的碱基和质量恢复到原始 read 方向。下载完成后会自动关闭远程连接。
+
+```bash
+python -m longread_quality.data.download_ont
+```
+
+代理无法连接 S3 时可以加 `--direct`。使用 `--source` 可重跑指定来源，来源名称见 [下载清单](longread_quality/data/ont_download_sources.json)。
+
+## 数据和归档底层命令
 
 在本 worktree 根目录运行 `python -m pip install -r requirements.txt` 安装 Python 依赖。缓存、训练、码流和日志保存在本 worktree 的 `runs/` 下，每轮实验使用独立目录。目录规范见 [AGENTS.md](AGENTS.md)。示例编码设备为 CPU，CUDA 编解码时两端都指定相同的设备和软件环境。
 
 ```bash
-python -m longread_quality.data profile --data-root ../data_extension/bgi_test_data/3rd
+python -m longread_quality.data profile --data-root runs/data/3rd
 ```
 
 ```bash
-python -m longread_quality.data prepare --data-root ../data_extension/bgi_test_data/3rd --cache-dir runs/ont_abcd/cache
+python -m longread_quality.data prepare --data-root runs/data/3rd --cache-dir runs/ont_abcd/cache
 ```
 
 ```bash
@@ -48,7 +72,7 @@ python -m longread_quality.coding build-native
 ```
 
 ```bash
-python -m longread_quality.coding encode ../data_extension/bgi_test_data/3rd/hs_nano4.head20K.fastq.gz runs/ont_abcd/A/hs_nano4.lrq --checkpoint runs/ont_abcd/A/best.pt --device cpu
+python -m longread_quality.coding encode runs/data/3rd/hs_nano4.head20K.fastq.gz runs/ont_abcd/A/hs_nano4.lrq --checkpoint runs/ont_abcd/A/best.pt --device cpu
 ```
 
 ```bash
@@ -56,7 +80,7 @@ python -m longread_quality.coding decode runs/ont_abcd/A/hs_nano4.lrq runs/ont_a
 ```
 
 ```bash
-cmp <(gzip -dc ../data_extension/bgi_test_data/3rd/hs_nano4.head20K.fastq.gz) <(gzip -dc runs/ont_abcd/A/hs_nano4.restored.fastq.gz)
+cmp <(gzip -dc runs/data/3rd/hs_nano4.head20K.fastq.gz) <(gzip -dc runs/ont_abcd/A/hs_nano4.restored.fastq.gz)
 ```
 
 本地运行需要 Python 3.9+、NumPy、PyTorch 2.0+ 和 C++14 编译器。C++ 库首次使用时也会自动构建，`CXX` 可指定编译器。进度走 stderr，编解码结果以 JSON 写到 stdout。仅含常量质量帧的文件可省略 `--checkpoint`，例如已确认的 `hs_nano3`。
